@@ -45,14 +45,15 @@ label{display:block;margin:12px 0 4px;color:var(--mut);font-size:13.5px}
 .btn{border:0;border-radius:12px;padding:13px 16px;background:var(--ac);color:#0b140d;font-weight:600;width:100%;margin-top:14px}
 .btn.sec{background:var(--ac2);color:var(--ac)}
 .btn.dng{background:transparent;color:var(--danger);border:1px solid var(--bd)}
-.row{display:flex;gap:10px}.row>*{flex:1}
+.row{display:flex;gap:10px}.row>*{flex:1;min-width:0}
+input[type=date]{min-width:0;max-width:100%;-webkit-appearance:none;appearance:none;min-height:46px}
 .reg{display:flex;gap:10px;padding:10px;margin-bottom:8px;text-align:left;width:100%}
 .reg .th{flex:none;width:64px;height:64px;border-radius:10px;background:var(--ac2);overflow:hidden;display:flex;align-items:center;justify-content:center}
 .reg .th img{width:100%;height:100%;object-fit:cover}
 .reg .in{flex:1;min-width:0}
 .reg b{display:block}.reg small{color:var(--mut)}.reg p{margin:2px 0 0;font-size:14px;overflow-wrap:anywhere}
 .reg .th{position:relative}.cnt{position:absolute;right:3px;bottom:3px;background:rgba(0,0,0,.72);color:#fff;border-radius:8px;padding:0 6px;font-size:12px}
-.mem{display:flex;gap:8px;align-items:center;margin:6px 0}.mem .th{flex:none;width:56px;height:56px;border:0;border-radius:10px;background:var(--ac2);overflow:hidden;padding:0;color:var(--mut)}.mem .th img{width:100%;height:100%;object-fit:cover}.mem input{flex:1}.mem .x{flex:none;border:0;background:var(--ac2);color:var(--danger);border-radius:10px;width:40px;height:40px}
+.mem{display:flex;gap:8px;align-items:center;margin:6px 0}.mem .th{flex:none;width:56px;height:56px;border:0;border-radius:10px;background:var(--ac2);overflow:hidden;padding:0;color:var(--mut)}.mem .th img{width:100%;height:100%;object-fit:cover}.mem input{flex:1}.mem .mv{flex:none;border:0;background:var(--ac2);color:var(--ac);border-radius:10px;width:34px;height:40px;font-size:18px}.mem .mv:disabled{opacity:.3}.mem .x{flex:none;border:0;background:var(--ac2);color:var(--danger);border-radius:10px;width:40px;height:40px}
 .small{color:var(--mut);font-size:13.5px;margin:6px 2px}
 .tag{display:inline-block;border-radius:8px;padding:1px 8px;font-size:12px;background:var(--ac2);color:var(--ac);margin-left:6px}
 .tag.pl{background:#3a3220;color:var(--warn)}
@@ -232,7 +233,7 @@ function grupos(regs){
     if (!mapa.has(k)) mapa.set(k, []);
     mapa.get(k).push(r);
   }
-  return [...mapa.values()].map(items => items.sort((x,y) => (x.criado||'').localeCompare(y.criado||'')));
+  return [...mapa.values()].map(items => items.sort((x,y) => (x.criado||'').localeCompare(y.criado||'') || x.id.localeCompare(y.id)));
 }
 const grupoDoRegistro = id => grupos(S.regs).find(g => g.some(r => r.id === id));
 const obsDoGrupo = g => [...new Set(g.map(r => r.obs).filter(Boolean))].join(' · ');
@@ -276,11 +277,68 @@ function formArvore(a){
   <div class="row"><div><label>Local</label><select name="local"><option value="">—</option>${LOCAIS.map(l=>`<option ${a?.local===l?'selected':''}>${l}</option>`).join('')}</select></div>
   <div><label>Valor (R$)</label><input name="valor" inputmode="decimal" value="${esc(a?.valor ?? '')}"></div></div>
   <label>Notas</label><textarea name="notas">${esc(a?.notas)}</textarea>
-  ${a ? '' : '<label>Fotos da aquisição (pode escolher várias)</label><input type="file" name="foto" accept="image/*" multiple><div class="small" id="qtd"></div>'}
+  ${a ? '<label>Fotos da árvore (aquisição)</label><div id="gal"></div>' : ''}
+  <label>${a ? 'Adicionar fotos' : 'Fotos da aquisição (pode escolher várias)'}</label><input type="file" name="foto" accept="image/*" multiple><div class="small" id="qtd"></div>
   <button class="btn" type="submit" id="sv">Salvar</button>
   ${a?'<button class="btn dng" type="button" id="del">Excluir árvore</button>':''}
   <button class="btn sec" type="button" id="cn">Cancelar</button><div class="err" id="er"></div></form>`);
   el.querySelector('#cn').onclick = () => el.remove();
+  // galeria editável (só ao editar): legenda, ordem (↑↓) e remoção; tudo aplicado ao clicar em Salvar
+  const gal = a ? S.regs.filter(r => r.arvore_id === a.id && r.tipo === 'Aquisição')
+      .sort((x,y) => (x.criado||'').localeCompare(y.criado||'') || x.id.localeCompare(y.id)).map(r => ({ r, obs: r.obs || '', removed: false })) : [];
+  let reordenou = false;
+  const galEl = el.querySelector('#gal');
+  function sincObs(){ galEl && galEl.querySelectorAll('.mem').forEach(row => { gal[+row.dataset.i].obs = row.querySelector('.mo').value; }); }
+  function desenhaGal(){
+    if (!galEl) return;
+    const vis = gal.map((x,i) => [x,i]).filter(([x]) => !x.removed);
+    galEl.innerHTML = vis.length ? vis.map(([x,i],k) => `<div class="mem" data-i="${i}">
+      <button type="button" class="th" ${x.r.foto_path ? '' : 'disabled'}>${x.r.thumb_path ? img(x.r.thumb_path) : (x.r.foto_path ? '📷' : '—')}</button>
+      <input class="mo" placeholder="${x.r.foto_path ? 'Legenda da foto' : 'Observação'}" value="${esc(x.obs)}">
+      <button type="button" class="mv" data-d="-1" ${k===0?'disabled':''} aria-label="Subir">↑</button>
+      <button type="button" class="mv" data-d="1" ${k===vis.length-1?'disabled':''} aria-label="Descer">↓</button>
+      <button type="button" class="x" aria-label="Remover">✕</button></div>`).join('') : '<div class="small">Nenhuma foto de aquisição ainda.</div>';
+    galEl.querySelectorAll('.mem').forEach(row => {
+      const i = +row.dataset.i, x = gal[i];
+      row.querySelector('.th').onclick = async () => { if (x.r.foto_path) { await urlsPara([x.r.foto_path]); ampliar(x.r.foto_path); } };
+      row.querySelector('.x').onclick = () => { sincObs(); x.removed = true; desenhaGal(); };
+      row.querySelectorAll('.mv').forEach(b => b.onclick = () => {
+        sincObs(); const vis2 = gal.map((y,j) => j).filter(j => !gal[j].removed), pos = vis2.indexOf(i), alvo = vis2[pos + (+b.dataset.d)];
+        if (alvo === undefined) return; [gal[i], gal[alvo]] = [gal[alvo], gal[i]]; reordenou = true; desenhaGal();
+      });
+    });
+  }
+  desenhaGal();
+  // aplica as mudanças da galeria no banco; devolve para onde adicionar as fotos novas
+  async function aplicaGaleria(arquivos, er){
+    const rem = gal.filter(x => x.removed), at = gal.filter(x => !x.removed);
+    if (rem.length) {
+      await apagaArquivos(rem.map(x => x.r));
+      const d = await sb.from('registros').delete().in('id', rem.map(x => x.r.id)); if (d.error) throw d.error;
+    }
+    for (const x of at) {
+      const o = x.obs.trim();
+      if (o !== (x.r.obs || '')) { const u = await sb.from('registros').update({ obs:o }).eq('id', x.r.id); if (u.error) throw u.error; }
+    }
+    if (reordenou && at.length) {   // dá horários crescentes e distintos, na ordem escolhida
+      const base = Math.min(...at.map(x => new Date(x.r.criado).getTime()));
+      for (let i = 0; i < at.length; i++) {
+        const u = await sb.from('registros').update({ criado: new Date(base + i * 1000).toISOString() }).eq('id', at[i].r.id); if (u.error) throw u.error;
+      }
+    }
+    if (!arquivos.length) return;
+    const ref = at[0] && at[0].r;
+    let grupo = ref ? ref.grupo : '';
+    if (ref && !grupo) { grupo = uid(); const u = await sb.from('registros').update({ grupo }).in('id', at.map(x => x.r.id)); if (u.error) throw u.error; }
+    else if (!ref && arquivos.length > 1) grupo = uid();
+    const dataEv = ref ? ref.data : (a.aquisicao || hoje());
+    for (let i = 0; i < arquivos.length; i++) {
+      er.textContent = `Enviando foto ${i+1} de ${arquivos.length}…`;
+      const ins = await sb.from('registros').insert({ arvore_id:a.id, data:dataEv, tipo:'Aquisição', status:'feito', grupo: grupo || '', obs:'' }).select('id').single();
+      if (ins.error) throw ins.error;
+      await sobeFoto(arquivos[i], a.id, ins.data.id);
+    }
+  }
   el.querySelector('#fa').onsubmit = async e => {
     e.preventDefault(); const f = new FormData(e.target);
     const v = parseFloat(String(f.get('valor')).replace(',', '.'));
@@ -288,12 +346,14 @@ function formArvore(a){
       aquisicao:f.get('aquisicao') || null, estilo:f.get('estilo').trim(), vaso:f.get('vaso').trim(),
       local:f.get('local'), notas:f.get('notas').trim(), valor:isNaN(v) ? null : v };
     const er = el.querySelector('#er'), sv = el.querySelector('#sv');
-    const arquivos = a ? [] : f.getAll('foto').filter(x => x && x.size);
+    const arquivos = f.getAll('foto').filter(x => x && x.size);
+    if (a) sincObs();
     sv.disabled = true; er.textContent = 'Salvando…';
     let novoId = null;
     try {
       if (a) {
         const r = await sb.from('arvores').update(row).eq('id', a.id); if (r.error) throw r.error;
+        await aplicaGaleria(arquivos, er);
       } else {
         const r = await sb.from('arvores').insert(row).select('id').single(); if (r.error) throw r.error;
         novoId = r.data.id;
@@ -316,6 +376,7 @@ function formArvore(a){
         alert('A árvore foi criada, mas nem todas as fotos subiram (' + (x.message || x) + '). Abra "＋ Registro" para enviar as que faltam.');
         return;
       }
+      if (a) { el.remove(); await carregar(); await abrir(a.id); alert('Algumas alterações podem não ter sido salvas (' + (x.message || x) + '). Confira a ficha e tente de novo.'); return; }
       er.textContent = 'Erro: ' + (x.message || x);
       sv.disabled = false;
     }
