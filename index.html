@@ -276,7 +276,8 @@ function formArvore(a){
   <div class="row"><div><label>Local</label><select name="local"><option value="">—</option>${LOCAIS.map(l=>`<option ${a?.local===l?'selected':''}>${l}</option>`).join('')}</select></div>
   <div><label>Valor (R$)</label><input name="valor" inputmode="decimal" value="${esc(a?.valor ?? '')}"></div></div>
   <label>Notas</label><textarea name="notas">${esc(a?.notas)}</textarea>
-  <button class="btn" type="submit">Salvar</button>
+  ${a ? '' : '<label>Fotos da aquisição (pode escolher várias)</label><input type="file" name="foto" accept="image/*" multiple><div class="small" id="qtd"></div>'}
+  <button class="btn" type="submit" id="sv">Salvar</button>
   ${a?'<button class="btn dng" type="button" id="del">Excluir árvore</button>':''}
   <button class="btn sec" type="button" id="cn">Cancelar</button><div class="err" id="er"></div></form>`);
   el.querySelector('#cn').onclick = () => el.remove();
@@ -286,12 +287,41 @@ function formArvore(a){
     const row = { nome:f.get('nome').trim(), especie:f.get('especie').trim(), origem:f.get('origem').trim(),
       aquisicao:f.get('aquisicao') || null, estilo:f.get('estilo').trim(), vaso:f.get('vaso').trim(),
       local:f.get('local'), notas:f.get('notas').trim(), valor:isNaN(v) ? null : v };
-    const r = a ? await sb.from('arvores').update(row).eq('id', a.id) : await sb.from('arvores').insert(row);
-    if (r.error) { el.querySelector('#er').textContent = r.error.message; return; }
-    el.remove(); await carregar();
-    if (a) { S.det = S.arvores.find(x => x.id === a.id); telaDetalhe(); } else desenha();
-    toast('Salvo');
+    const er = el.querySelector('#er'), sv = el.querySelector('#sv');
+    const arquivos = a ? [] : f.getAll('foto').filter(x => x && x.size);
+    sv.disabled = true; er.textContent = 'Salvando…';
+    let novoId = null;
+    try {
+      if (a) {
+        const r = await sb.from('arvores').update(row).eq('id', a.id); if (r.error) throw r.error;
+      } else {
+        const r = await sb.from('arvores').insert(row).select('id').single(); if (r.error) throw r.error;
+        novoId = r.data.id;
+        const grupo = arquivos.length > 1 ? uid() : '';
+        for (let i = 0; i < arquivos.length; i++) {
+          er.textContent = `Enviando foto ${i+1} de ${arquivos.length}…`;
+          const ins = await sb.from('registros').insert({ arvore_id:novoId, data: row.aquisicao || hoje(), tipo:'Aquisição', status:'feito', grupo, obs:'' }).select('id').single();
+          if (ins.error) throw ins.error;
+          await sobeFoto(arquivos[i], novoId, ins.data.id);
+        }
+      }
+      el.remove(); await carregar();
+      if (a) { S.det = S.arvores.find(x => x.id === a.id); telaDetalhe(); }
+      else if (arquivos.length) await abrir(novoId);
+      else desenha();
+      toast('Salvo');
+    } catch (x) {
+      if (novoId) {   // a árvore já foi criada: não deixa salvar de novo (duplicaria); abre a ficha para completar as fotos
+        el.remove(); await carregar(); await abrir(novoId);
+        alert('A árvore foi criada, mas nem todas as fotos subiram (' + (x.message || x) + '). Abra "＋ Registro" para enviar as que faltam.');
+        return;
+      }
+      er.textContent = 'Erro: ' + (x.message || x);
+      sv.disabled = false;
+    }
   };
+  const inp = el.querySelector('input[name=foto]');
+  if (inp) inp.onchange = () => { el.querySelector('#qtd').textContent = inp.files.length ? inp.files.length + ' foto(s) selecionada(s)' : ''; };
   const d = el.querySelector('#del');
   if (d) d.onclick = async () => {
     if (!confirm('Excluir "'+a.nome+'" e todos os registros e fotos dela? Não dá para desfazer.')) return;
