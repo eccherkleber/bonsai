@@ -53,7 +53,8 @@ input[type=date]{min-width:0;max-width:100%;-webkit-appearance:none;appearance:n
 .reg .in{flex:1;min-width:0}
 .reg b{display:block}.reg small{color:var(--mut)}.reg p{margin:2px 0 0;font-size:14px;overflow-wrap:anywhere}
 .reg .th{position:relative}.cnt{position:absolute;right:3px;bottom:3px;background:rgba(0,0,0,.72);color:#fff;border-radius:8px;padding:0 6px;font-size:12px}
-.mem{display:flex;gap:8px;align-items:center;margin:6px 0}.mem .th{flex:none;width:56px;height:56px;border:0;border-radius:10px;background:var(--ac2);overflow:hidden;padding:0;color:var(--mut)}.mem .th img{width:100%;height:100%;object-fit:cover}.mem input{flex:1}.mem .mv{flex:none;border:0;background:var(--ac2);color:var(--ac);border-radius:10px;width:34px;height:40px;font-size:18px}.mem .mv:disabled{opacity:.3}.mem .x{flex:none;border:0;background:var(--ac2);color:var(--danger);border-radius:10px;width:40px;height:40px}
+.mem{display:flex;gap:8px;align-items:center;margin:6px 0}.mem .th{flex:none;width:56px;height:56px;border:0;border-radius:10px;background:var(--ac2);overflow:hidden;padding:0;color:var(--mut)}.mem .th img{width:100%;height:100%;object-fit:cover}.mem input{flex:1}.mem.pri .th{outline:2px solid var(--ac);outline-offset:1px}
+.mem .mv{flex:none;border:0;background:var(--ac2);color:var(--ac);border-radius:10px;width:34px;height:40px;font-size:18px}.mem .mv:disabled{opacity:.3}.mem .x{flex:none;border:0;background:var(--ac2);color:var(--danger);border-radius:10px;width:40px;height:40px}
 .small{color:var(--mut);font-size:13.5px;margin:6px 2px}
 .tag{display:inline-block;border-radius:8px;padding:1px 8px;font-size:12px;background:var(--ac2);color:var(--ac);margin-left:6px}
 .tag.pl{background:#3a3220;color:var(--warn)}
@@ -416,12 +417,12 @@ function formRegistro(g){
   const membros = g ? g.map(m => `<div class="mem" data-id="${m.id}">
       <button type="button" class="th" ${m.foto_path ? '' : 'disabled'}>${m.thumb_path ? img(m.thumb_path) : (m.foto_path ? '📷' : '—')}</button>
       <input class="mo" placeholder="${m.foto_path ? 'Legenda da foto' : 'Observação'}" value="${esc(m.obs)}">
-      ${g.length > 1 ? '<button type="button" class="x" aria-label="Remover">✕</button>' : ''}</div>`).join('') : '';
+      ${g.length > 1 ? '<button type="button" class="mv" data-d="-1" aria-label="Subir">↑</button><button type="button" class="mv" data-d="1" aria-label="Descer">↓</button><button type="button" class="x" aria-label="Remover">✕</button>' : ''}</div>`).join('') : '';
   const el = folha(`<h3>${g?'Evento':'Novo evento'} — ${esc(a.nome)}</h3><form id="fr">
   <div class="row"><div><label>Data</label><input type="date" name="data" required value="${esc(r?.data || hoje())}"></div>
   <div><label>Tipo</label><select name="tipo">${tipos.map(t=>`<option ${r?.tipo===t?'selected':''}>${esc(t)}</option>`).join('')}</select></div></div>
   <label>Situação</label><select name="status"><option value="feito" ${r?.status!=='planejado'?'selected':''}>Feito</option><option value="planejado" ${r?.status==='planejado'?'selected':''}>Planejado</option></select>
-  ${g ? `<label>Fotos e observações do evento</label>${membros}` : '<label>Observações</label><textarea name="obs"></textarea>'}
+  ${g ? `<label>Fotos e legendas do evento</label>${g.length > 1 ? '<div class="small">A <b>primeira</b> foto é a principal (aparece na lista). Use ↑↓ para mudar a ordem.</div>' : ''}${membros}` : '<label>Observações</label><textarea name="obs"></textarea>'}
   <label>${g ? 'Adicionar fotos' : 'Fotos (pode escolher várias)'}</label><input type="file" name="foto" accept="image/*" multiple>
   <div class="small" id="qtd"></div>
   <button class="btn" type="submit" id="sv">Salvar</button>
@@ -431,6 +432,22 @@ function formRegistro(g){
   const inp = el.querySelector('input[name=foto]');
   inp.onchange = () => { el.querySelector('#qtd').textContent = inp.files.length ? inp.files.length + ' foto(s) selecionada(s)' : ''; };
 
+  let reordenou = false;
+  function ajustaSetas(){
+    const rows = [...el.querySelectorAll('.mem')];
+    rows.forEach((row, i) => {
+      row.classList.toggle('pri', i === 0 && rows.length > 1);
+      row.querySelectorAll('.mv').forEach(b => { b.disabled = (b.dataset.d === '-1' && i === 0) || (b.dataset.d === '1' && i === rows.length - 1); });
+    });
+  }
+  el.querySelectorAll('.mem .mv').forEach(b => b.onclick = () => {
+    const row = b.closest('.mem');
+    if (b.dataset.d === '-1' && row.previousElementSibling && row.previousElementSibling.classList.contains('mem')) row.parentNode.insertBefore(row, row.previousElementSibling);
+    else if (b.dataset.d === '1' && row.nextElementSibling && row.nextElementSibling.classList.contains('mem')) row.parentNode.insertBefore(row.nextElementSibling, row);
+    else return;
+    reordenou = true; ajustaSetas();
+  });
+  ajustaSetas();
   el.querySelectorAll('.mem').forEach(row => {
     const m = g.find(x => x.id === row.dataset.id);
     row.querySelector('.th').onclick = async () => { if (m.foto_path) { await urlsPara([m.foto_path]); ampliar(m.foto_path); } };
@@ -462,6 +479,13 @@ function formRegistro(g){
         for (const row of el.querySelectorAll('.mem')) {
           const m = g.find(x => x.id === row.dataset.id), o = row.querySelector('.mo').value.trim();
           if (o !== (m.obs || '')) { up = await sb.from('registros').update({ obs:o }).eq('id', m.id); if (up.error) throw up.error; }
+        }
+        if (reordenou) {
+          const base = Math.min(...g.map(x => new Date(x.criado).getTime()));
+          const rows = [...el.querySelectorAll('.mem')];
+          for (let i = 0; i < rows.length; i++) {
+            up = await sb.from('registros').update({ criado: new Date(base + i * 1000).toISOString() }).eq('id', rows[i].dataset.id); if (up.error) throw up.error;
+          }
         }
         if (arquivos.length && !grupo && (g.length + arquivos.length) > 1) {
           grupo = uid(); up = await sb.from('registros').update({ grupo }).in('id', idsAtuais); if (up.error) throw up.error;
