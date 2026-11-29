@@ -51,6 +51,9 @@ label{display:block;margin:12px 0 4px;color:var(--mut);font-size:13.5px}
 .reg .th img{width:100%;height:100%;object-fit:cover}
 .reg .in{flex:1;min-width:0}
 .reg b{display:block}.reg small{color:var(--mut)}.reg p{margin:2px 0 0;font-size:14px;overflow-wrap:anywhere}
+.reg .th{position:relative}.cnt{position:absolute;right:3px;bottom:3px;background:rgba(0,0,0,.72);color:#fff;border-radius:8px;padding:0 6px;font-size:12px}
+.mem{display:flex;gap:8px;align-items:center;margin:6px 0}.mem .th{flex:none;width:56px;height:56px;border:0;border-radius:10px;background:var(--ac2);overflow:hidden;padding:0;color:var(--mut)}.mem .th img{width:100%;height:100%;object-fit:cover}.mem input{flex:1}.mem .x{flex:none;border:0;background:var(--ac2);color:var(--danger);border-radius:10px;width:40px;height:40px}
+.small{color:var(--mut);font-size:13.5px;margin:6px 2px}
 .tag{display:inline-block;border-radius:8px;padding:1px 8px;font-size:12px;background:var(--ac2);color:var(--ac);margin-left:6px}
 .tag.pl{background:#3a3220;color:var(--warn)}
 .late{color:var(--danger)}
@@ -89,6 +92,7 @@ const S = { user:null, arvores:[], tarefas:[], aba:'arvores', filtro:'', busca:'
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hoje = () => { const d = new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
 const fmt = d => d ? d.split('-').reverse().join('/') : '';
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2));
 const diasAte = d => Math.round((new Date(d+'T00:00:00') - new Date(hoje()+'T00:00:00')) / 864e5);
 function toast(t){ const e=document.createElement('div'); e.className='toast'; e.textContent=t; document.body.appendChild(e); setTimeout(()=>e.remove(),2600); }
 
@@ -220,15 +224,30 @@ async function abrir(id){
   telaDetalhe();
 }
 
+// agrupa registros do mesmo evento (mesmo grupo, data, tipo e situação): várias fotos = um evento
+function grupos(regs){
+  const mapa = new Map();
+  for (const r of regs) {
+    const k = r.grupo ? [r.grupo, r.data, r.tipo, r.status].join('|') : r.id;
+    if (!mapa.has(k)) mapa.set(k, []);
+    mapa.get(k).push(r);
+  }
+  return [...mapa.values()].map(items => items.sort((x,y) => (x.criado||'').localeCompare(y.criado||'')));
+}
+const grupoDoRegistro = id => grupos(S.regs).find(g => g.some(r => r.id === id));
+const obsDoGrupo = g => [...new Set(g.map(r => r.obs).filter(Boolean))].join(' · ');
+
 function telaDetalhe(){
   const a = S.det;
   const linhas = [['Espécie',a.especie],['Origem',a.origem],['Aquisição',fmt(a.aquisicao)],['Estilo',a.estilo],['Vaso',a.vaso],['Local',a.local],['Notas',a.notas]]
     .filter(x => x[1]).map(x => `<span>${x[0]}</span><span>${esc(x[1])}</span>`).join('');
-  const plan = S.regs.filter(r => r.status === 'planejado').sort((x,y) => x.data.localeCompare(y.data));
-  const feit = S.regs.filter(r => r.status === 'feito');
-  const reg = r => `<button class="card reg" data-id="${r.id}"><div class="th">${img(r.thumb_path) || (r.foto_path ? '📷' : '')}</div>
+  const gs = grupos(S.regs);
+  const plan = gs.filter(g => g[0].status === 'planejado').sort((x,y) => x[0].data.localeCompare(y[0].data));
+  const feit = gs.filter(g => g[0].status === 'feito');
+  const reg = g => { const r = g[0], fotos = g.filter(x => x.foto_path), capa = g.find(x => x.thumb_path), obs = obsDoGrupo(g);
+    return `<button class="card reg" data-id="${r.id}"><div class="th">${capa ? img(capa.thumb_path) : (fotos.length ? '📷' : '')}${fotos.length > 1 ? `<span class="cnt">${fotos.length}</span>` : ''}</div>
     <div class="in"><b>${esc(r.tipo)}<span class="tag ${r.status==='planejado'?'pl':''}">${r.status==='planejado'?'planejado':'feito'}</span></b>
-    <small>${fmt(r.data)}</small>${r.obs?`<p>${esc(r.obs)}</p>`:''}</div></button>`;
+    <small>${fmt(r.data)}${fotos.length > 1 ? ' · ' + fotos.length + ' fotos' : ''}</small>${obs?`<p>${esc(obs)}</p>`:''}</div></button>`; };
   moldura(a.nome, `<div class="card info">${linhas || '<span>—</span><span>Sem detalhes</span>'}</div>
     <div class="row"><button class="btn" id="nr">＋ Registro</button><button class="btn sec" id="ea">Editar árvore</button></div>
     ${plan.length ? '<h2>Planejado</h2>' + plan.map(reg).join('') : ''}
@@ -236,7 +255,7 @@ function telaDetalhe(){
     { voltar:true });
   document.getElementById('nr').onclick = () => formRegistro(null);
   document.getElementById('ea').onclick = () => formArvore(a);
-  document.querySelectorAll('.reg').forEach(b => b.onclick = () => formRegistro(S.regs.find(r => r.id === b.dataset.id)));
+  document.querySelectorAll('.reg').forEach(b => b.onclick = () => formRegistro(grupoDoRegistro(b.dataset.id)));
 }
 
 // ---------- formulários ----------
@@ -284,64 +303,106 @@ function formArvore(a){
   };
 }
 
-function formRegistro(r){
-  const a = S.det;
+// envia uma foto (original reduzida + miniatura) e grava os caminhos no registro
+async function sobeFoto(file, arvoreId, regId){
+  const { data:{ user } } = await sb.auth.getUser();
+  const base = `${user.id}/${arvoreId}/${regId}`, stamp = Date.now();
+  const [grande, mini] = await Promise.all([redimensiona(file, 1600, .82), redimensiona(file, 480, .75)]);
+  const pf = `${base}_${stamp}.jpg`, pt = `${base}_${stamp}_t.jpg`;
+  for (const [p, b] of [[pf, grande], [pt, mini]]) {
+    const u = await sb.storage.from('fotos').upload(p, b, { contentType:'image/jpeg', upsert:true });
+    if (u.error) throw u.error;
+  }
+  const up = await sb.from('registros').update({ foto_path:pf, thumb_path:pt }).eq('id', regId);
+  if (up.error) throw up.error;
+}
+const apagaArquivos = async regs => { const ps = regs.flatMap(r => [r.foto_path, r.thumb_path]).filter(Boolean); if (ps.length) await sb.storage.from('fotos').remove(ps); };
+
+// g = lista de registros do evento (ou null para um evento novo)
+function formRegistro(g){
+  const a = S.det, r = g && g[0];
   const tipos = [...new Set([...TIPOS, ...S.regs.map(x => x.tipo)])];
-  const el = folha(`<h3>${r?'Registro':'Novo registro'} — ${esc(a.nome)}</h3><form id="fr">
+  const membros = g ? g.map(m => `<div class="mem" data-id="${m.id}">
+      <button type="button" class="th" ${m.foto_path ? '' : 'disabled'}>${m.thumb_path ? img(m.thumb_path) : (m.foto_path ? '📷' : '—')}</button>
+      <input class="mo" placeholder="${m.foto_path ? 'Legenda da foto' : 'Observação'}" value="${esc(m.obs)}">
+      ${g.length > 1 ? '<button type="button" class="x" aria-label="Remover">✕</button>' : ''}</div>`).join('') : '';
+  const el = folha(`<h3>${g?'Evento':'Novo evento'} — ${esc(a.nome)}</h3><form id="fr">
   <div class="row"><div><label>Data</label><input type="date" name="data" required value="${esc(r?.data || hoje())}"></div>
   <div><label>Tipo</label><select name="tipo">${tipos.map(t=>`<option ${r?.tipo===t?'selected':''}>${esc(t)}</option>`).join('')}</select></div></div>
   <label>Situação</label><select name="status"><option value="feito" ${r?.status!=='planejado'?'selected':''}>Feito</option><option value="planejado" ${r?.status==='planejado'?'selected':''}>Planejado</option></select>
-  <label>Observações</label><textarea name="obs">${esc(r?.obs)}</textarea>
-  ${r?.foto_path ? `<label>Foto atual</label><button type="button" class="card reg" id="vf"><div class="th">${img(r.thumb_path||r.foto_path)}</div><div class="in"><small>Toque para ampliar</small></div></button>` : ''}
-  <label>${r?.foto_path ? 'Trocar foto' : 'Foto'}</label><input type="file" name="foto" accept="image/*">
+  ${g ? `<label>Fotos e observações do evento</label>${membros}` : '<label>Observações</label><textarea name="obs"></textarea>'}
+  <label>${g ? 'Adicionar fotos' : 'Fotos (pode escolher várias)'}</label><input type="file" name="foto" accept="image/*" multiple>
+  <div class="small" id="qtd"></div>
   <button class="btn" type="submit" id="sv">Salvar</button>
-  ${r?'<button class="btn dng" type="button" id="del">Excluir registro</button>':''}
+  ${g?'<button class="btn dng" type="button" id="del">Excluir evento</button>':''}
   <button class="btn sec" type="button" id="cn">Cancelar</button><div class="err" id="er"></div></form>`);
   el.querySelector('#cn').onclick = () => el.remove();
-  const vf = el.querySelector('#vf');
-  if (vf) vf.onclick = async () => { await urlsPara([r.foto_path]); ampliar(r.foto_path); };
+  const inp = el.querySelector('input[name=foto]');
+  inp.onchange = () => { el.querySelector('#qtd').textContent = inp.files.length ? inp.files.length + ' foto(s) selecionada(s)' : ''; };
+
+  el.querySelectorAll('.mem').forEach(row => {
+    const m = g.find(x => x.id === row.dataset.id);
+    row.querySelector('.th').onclick = async () => { if (m.foto_path) { await urlsPara([m.foto_path]); ampliar(m.foto_path); } };
+    const x = row.querySelector('.x');
+    if (x) x.onclick = async () => {
+      if (!confirm('Remover esta foto do evento?')) return;
+      try {
+        await apagaArquivos([m]);
+        const d = await sb.from('registros').delete().eq('id', m.id); if (d.error) throw d.error;
+        const outro = g.find(y => y.id !== m.id).id;
+        el.remove(); await carregar(); await abrir(a.id);
+        const ng = grupoDoRegistro(outro); if (ng) formRegistro(ng); toast('Foto removida');
+      } catch (e) { el.querySelector('#er').textContent = 'Erro: ' + (e.message || e); }
+    };
+  });
+
   el.querySelector('#fr').onsubmit = async e => {
     e.preventDefault();
     const f = new FormData(e.target), er = el.querySelector('#er'), sv = el.querySelector('#sv');
+    const arquivos = f.getAll('foto').filter(x => x && x.size);
     sv.disabled = true; er.textContent = 'Salvando…';
     try {
-      const row = { data:f.get('data'), tipo:f.get('tipo'), obs:f.get('obs').trim(), status:f.get('status') };
-      let id = r?.id;
-      if (!r) {
-        const ins = await sb.from('registros').insert({ ...row, arvore_id:a.id }).select('id').single();
-        if (ins.error) throw ins.error; id = ins.data.id;
-      } else {
-        const up = await sb.from('registros').update(row).eq('id', id);
-        if (up.error) throw up.error;
-      }
-      const file = f.get('foto');
-      if (file && file.size) {
-        er.textContent = 'Enviando foto…';
-        const { data:{ user } } = await sb.auth.getUser();
-        const base = `${user.id}/${a.id}/${id}`;
-        const [grande, mini] = await Promise.all([redimensiona(file, 1600, .82), redimensiona(file, 480, .75)]);
-        const stamp = Date.now();  // caminho novo a cada troca evita cache de URL antiga
-        const pf = `${base}_${stamp}.jpg`, pt = `${base}_${stamp}_t.jpg`;
-        for (const [p, b] of [[pf, grande], [pt, mini]]) {
-          const u = await sb.storage.from('fotos').upload(p, b, { contentType:'image/jpeg', upsert:true });
-          if (u.error) throw u.error;
+      const comum = { data:f.get('data'), tipo:f.get('tipo'), status:f.get('status') };
+      let ids;       // registros que vão receber as fotos novas, na ordem
+      let grupo = r?.grupo || '';
+      if (g) {
+        const idsAtuais = g.map(x => x.id);
+        let up = await sb.from('registros').update(comum).in('id', idsAtuais); if (up.error) throw up.error;
+        for (const row of el.querySelectorAll('.mem')) {
+          const m = g.find(x => x.id === row.dataset.id), o = row.querySelector('.mo').value.trim();
+          if (o !== (m.obs || '')) { up = await sb.from('registros').update({ obs:o }).eq('id', m.id); if (up.error) throw up.error; }
         }
-        const up = await sb.from('registros').update({ foto_path:pf, thumb_path:pt }).eq('id', id);
-        if (up.error) throw up.error;
-        const velhos = [r?.foto_path, r?.thumb_path].filter(Boolean);
-        if (velhos.length) await sb.storage.from('fotos').remove(velhos);
+        if (arquivos.length && !grupo && (g.length + arquivos.length) > 1) {
+          grupo = uid(); up = await sb.from('registros').update({ grupo }).in('id', idsAtuais); if (up.error) throw up.error;
+        }
+        ids = g.filter(x => !x.foto_path).map(x => x.id);     // registros só com texto recebem a primeira foto
+      } else {
+        if (arquivos.length > 1) grupo = uid();
+        ids = [];
+      }
+      for (let i = 0; i < arquivos.length; i++) {
+        er.textContent = `Enviando foto ${i+1} de ${arquivos.length}…`;
+        let id = ids.shift();
+        if (!id) {
+          const novo = { ...comum, arvore_id:a.id, grupo, obs: (!g && i === 0) ? f.get('obs').trim() : '' };
+          const ins = await sb.from('registros').insert(novo).select('id').single(); if (ins.error) throw ins.error; id = ins.data.id;
+        }
+        await sobeFoto(arquivos[i], a.id, id);
+      }
+      if (!g && !arquivos.length) {
+        const ins = await sb.from('registros').insert({ ...comum, arvore_id:a.id, obs:f.get('obs').trim() }); if (ins.error) throw ins.error;
       }
       el.remove(); await carregar(); await abrir(a.id); toast('Salvo');
-    } catch (x) { er.textContent = 'Erro: ' + (x.message || x); sv.disabled = false; }
+    } catch (x) { er.textContent = 'Erro: ' + (x.message || x) + ' (o que já foi enviado ficou salvo)'; sv.disabled = false; }
   };
   const d = el.querySelector('#del');
   if (d) d.onclick = async () => {
-    if (!confirm('Excluir este registro?')) return;
-    const paths = [r.foto_path, r.thumb_path].filter(Boolean);
-    if (paths.length) await sb.storage.from('fotos').remove(paths);
-    const x = await sb.from('registros').delete().eq('id', r.id);
-    if (x.error) { el.querySelector('#er').textContent = x.error.message; return; }
-    el.remove(); await carregar(); await abrir(a.id); toast('Registro excluído');
+    if (!confirm('Excluir este evento' + (g.length > 1 ? ' e as ' + g.length + ' fotos dele' : '') + '? Não dá para desfazer.')) return;
+    try {
+      await apagaArquivos(g);
+      const x = await sb.from('registros').delete().in('id', g.map(y => y.id)); if (x.error) throw x.error;
+      el.remove(); await carregar(); await abrir(a.id); toast('Evento excluído');
+    } catch (e) { el.querySelector('#er').textContent = 'Erro: ' + (e.message || e); }
   };
 }
 
